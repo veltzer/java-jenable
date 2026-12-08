@@ -721,7 +721,9 @@ public class JEnable
 			if (temp != null) {
 				try {
 					temp.delete();
-				} catch (Exception ex2) {}
+				} catch (Exception ex2) {
+					// the failure reported is the one above, not this cleanup
+				}
 			}
 			return false;
 
