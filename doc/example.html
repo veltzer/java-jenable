@@ -16,39 +16,39 @@ we start with a class which wraps a <code>String</code> and provides access to t
 characters of the <code>String</code> one at a time:</p>
 <pre><code>public class StringWrapper
 {
-    protected String m_text;
-    protected int m_offset;
+    protected String content;
+    protected int position;
 
     public StringWrapper(String text) {
-        m_text = text;
+        content = text;
     }
 
     public int next() {
-        if (++m_offset &lt; m_text.length()) {
-            return m_text.charAt(m_offset);
+        if (++position &lt; content.length()) {
+            return content.charAt(position);
         } else {
             return -1;
         }
     }
 
     public int getOffset() {
-        return m_offset;
+        return position;
     }
 
     public void setOffset(int offset) {
-        m_offset = offset;
+        position = offset;
     }
 
     public int at(int offset) {
-        if (offset &lt; m_text.length()) {
-            return m_text.charAt(offset);
+        if (offset &lt; content.length()) {
+            return content.charAt(offset);
         } else {
             return -1;
         }
     }
 
     public String substring(int start) {
-        return m_text.substring(start, m_offset);
+        return content.substring(start, position);
     }
 }</code></pre>
 
@@ -63,27 +63,27 @@ well let them reset to the start position in this case.</p>
 control information, we end up with:</p>
 <pre><code>public class StringWrapper
 {
-    protected String m_text;
-    protected int m_offset;
+    protected String content;
+    protected int position;
 
 //#REUSE{
     public StringWrapper() {}
 //#}REUSE{
     public StringWrapper(String text) {
-        m_text = text;
+        content = text;
     }
 //#REUSE}
 
 //#REUSE{
     public void setText(String text) {
-        m_text = text;
-        m_offset = 0;
+        content = text;
+        position = 0;
     }
 //#REUSE}
 
     public int next() {
-        if (++m_offset &lt; m_text.length()) {
-            return m_text.charAt(m_offset);
+        if (++position &lt; content.length()) {
+            return content.charAt(position);
         } else {
             return -1;
         }
@@ -91,27 +91,27 @@ control information, we end up with:</p>
 
 //#!LIMIT{
     public int getOffset() {
-        return m_offset;
+        return position;
     }
 
     public void setOffset(int offset) {
-        m_offset = offset;
+        position = offset;
     }
 
     public int at(int offset) {
-        if (offset &lt; m_text.length()) {
-            return m_text.charAt(offset);
+        if (offset &lt; content.length()) {
+            return content.charAt(offset);
         } else {
             return -1;
         }
     }
 
     public String substring(int start) {
-        return m_text.substring(start, m_offset);
+        return content.substring(start, position);
     }
 //#}LIMIT{
     public void reset() {
-        m_offset = 0;
+        position = 0;
     }
 //#LIMIT}
 }</code></pre>
@@ -123,27 +123,27 @@ hasn't been run on the source code. If we now execute <code>JEnable</code> with 
 <p>our source code becomes:</p>
 <pre><code>public class StringWrapper
 {
-    protected String m_text;
-    protected int m_offset;
+    protected String content;
+    protected int position;
 
 //#REUSE{
 //#REUSE:    public StringWrapper() {}
 //#}REUSE{
     public StringWrapper(String text) {
-        m_text = text;
+        content = text;
     }
 //#REUSE}
 
 //#REUSE{
 //#REUSE:    public void setText(String text) {
-//#REUSE:        m_text = text;
-//#REUSE:        m_offset = 0;
+//#REUSE:        content = text;
+//#REUSE:        position = 0;
 //#REUSE:    }
 //#REUSE}
 
     public int next() {
-        if (++m_offset &lt; m_text.length()) {
-            return m_text.charAt(m_offset);
+        if (++position &lt; content.length()) {
+            return content.charAt(position);
         } else {
             return -1;
         }
@@ -151,27 +151,27 @@ hasn't been run on the source code. If we now execute <code>JEnable</code> with 
 
 //#!LIMIT{
     public int getOffset() {
-        return m_offset;
+        return position;
     }
 
     public void setOffset(int offset) {
-        m_offset = offset;
+        position = offset;
     }
 
     public int at(int offset) {
-        if (offset &lt; m_text.length()) {
-            return m_text.charAt(offset);
+        if (offset &lt; content.length()) {
+            return content.charAt(offset);
         } else {
             return -1;
         }
     }
 
     public String substring(int start) {
-        return m_text.substring(start, m_offset);
+        return content.substring(start, position);
     }
 //#}LIMIT{
     public void reset() {
-        m_offset = 0;
+        position = 0;
     }
 //#LIMIT}
 }</code></pre>
@@ -186,27 +186,27 @@ limited user access, we run <code>JEnable</code> again with the line:</p>
 <p>Now our source code becomes:</p>
 <pre><code>public class StringWrapper
 {
-    protected String m_text;
-    protected int m_offset;
+    protected String content;
+    protected int position;
 
 //#REUSE{
     public StringWrapper() {}
 //#}REUSE{
 //#REUSE:    public StringWrapper(String text) {
-//#REUSE:        m_text = text;
+//#REUSE:        content = text;
 //#REUSE:    }
 //#REUSE}
 
 //#REUSE{
     public void setText(String text) {
-        m_text = text;
-        m_offset = 0;
+        content = text;
+        position = 0;
     }
 //#REUSE}
 
     public int next() {
-        if (++m_offset &lt; m_text.length()) {
-            return m_text.charAt(m_offset);
+        if (++position &lt; content.length()) {
+            return content.charAt(position);
         } else {
             return -1;
         }
@@ -214,27 +214,27 @@ limited user access, we run <code>JEnable</code> again with the line:</p>
 
 //#!LIMIT{
 //#LIMIT:    public int getOffset() {
-//#LIMIT:        return m_offset;
+//#LIMIT:        return position;
 //#LIMIT:    }
 //#LIMIT:
 //#LIMIT:    public void setOffset(int offset) {
-//#LIMIT:        m_offset = offset;
+//#LIMIT:        position = offset;
 //#LIMIT:    }
 //#LIMIT:
 //#LIMIT:    public int at(int offset) {
-//#LIMIT:        if (offset &lt; m_text.length()) {
-//#LIMIT:            return m_text.charAt(offset);
+//#LIMIT:        if (offset &lt; content.length()) {
+//#LIMIT:            return content.charAt(offset);
 //#LIMIT:        } else {
 //#LIMIT:            return -1;
 //#LIMIT:        }
 //#LIMIT:    }
 //#LIMIT:
 //#LIMIT:    public String substring(int start) {
-//#LIMIT:        return m_text.substring(start, m_offset);
+//#LIMIT:        return content.substring(start, position);
 //#LIMIT:    }
 //#}LIMIT{
     public void reset() {
-        m_offset = 0;
+        position = 0;
     }
 //#LIMIT}
 }</code></pre>

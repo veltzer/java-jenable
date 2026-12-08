@@ -136,43 +136,43 @@ public class JEnable
 		"Same token cannot be both enabled and disabled";
 
 	/** Preserve timestamp on modified files flag. */
-	protected boolean m_keepStamp;
+	protected boolean keepStamp;
 
 	/** Mark backup file with tilde flag. */
-	protected boolean m_markBackup;
+	protected boolean markBackup;
 
 	/** List modified files flag. */
-	protected boolean m_listModified;
+	protected boolean listModified;
 
 	/** List all files processed flag. */
-	protected boolean m_listProcessed;
+	protected boolean listProcessed;
 
 	/** List file summary by path flag. */
-	protected boolean m_listSummary;
+	protected boolean listSummary;
 
 	/** Backup root path (null if not backing up). */
-	protected File m_backupDir;
+	protected File backupDir;
 
 	/** Map for enabled tokens (values same as keys). */
-	protected Hashtable<String, String> m_enabledTokens;
+	protected Hashtable<String, String> enabledTokens;
 
 	/** Map for disabled tokens (values same as keys). */
-	protected Hashtable<String, String> m_disabledTokens;
+	protected Hashtable<String, String> disabledTokens;
 
 	/** Number of files matched. */
-	protected int m_matchedCount;
+	protected int matchedCount;
 
 	/** Number of files modified. */
-	protected int m_modifiedCount;
+	protected int modifiedCount;
 
 	/** Current option token, set by check method. */
-	private String m_token;
+	private String currentToken;
 
 	/** Inverted token flag, set by check method. */
-	private boolean m_invert;
+	private boolean tokenInverted;
 
 	/** Offset past end of token in line, set by check method. */
-	private int m_endOffset;
+	private int endOffset;
 
 	/**
 	 * Constructor.
@@ -190,14 +190,14 @@ public class JEnable
 
 	protected JEnable(boolean keep, boolean mark, boolean mods, boolean quiet,
 		boolean verbose, File backup, Hashtable<String, String> enabled, Hashtable<String, String> disabled) {
-		m_keepStamp = keep;
-		m_markBackup = mark;
-		m_listModified = mods;
-		m_listProcessed = verbose;
-		m_listSummary = !quiet;
-		m_backupDir = backup;
-		m_enabledTokens = enabled;
-		m_disabledTokens = disabled;
+		keepStamp = keep;
+		markBackup = mark;
+		listModified = mods;
+		listProcessed = verbose;
+		listSummary = !quiet;
+		backupDir = backup;
+		enabledTokens = enabled;
+		disabledTokens = disabled;
 	}
 
 	/**
@@ -259,9 +259,9 @@ public class JEnable
 
 		// check if line is a candidate for option token
 		int type = NOT_OPTION;
-		m_token = null;
-		m_invert = false;
-		m_endOffset = 0;
+		currentToken = null;
+		tokenInverted = false;
+		endOffset = 0;
 		if (line.length() > LEAD_LENGTH && line.startsWith(OPTION_LEAD)) {
 
 			// check for special leading character before token
@@ -284,8 +284,8 @@ public class JEnable
 					if (!isTokenBodyChar(chr)) {
 
 						// token found, classify and set type
-						m_token = line.substring(start, scan-1);
-						m_endOffset = scan;
+						currentToken = line.substring(start, scan-1);
+						endOffset = scan;
 						switch (chr) {
 
 							case '*':
@@ -293,7 +293,7 @@ public class JEnable
 								// file option, inverted token is only variation
 								type = FILE_OPTION;
 								if (lead == '!') {
-									m_invert = true;
+									tokenInverted = true;
 								} else if (lead != 0) {
 									throwError(lnum, line, UNKNOWN_OPTION_ERR);
 								}
@@ -306,7 +306,7 @@ public class JEnable
 									type = BLOCK_ELSE_OPTION;
 								} else {
 									if (lead == '!') {
-										m_invert = true;
+										tokenInverted = true;
 									}
 									type = BLOCK_START_OPTION;
 								}
@@ -391,20 +391,20 @@ public class JEnable
 				case BLOCK_START_OPTION:
 
 					// option block start token, must not be duplicated
-					if (nests.indexOf(m_token) >= 0) {
+					if (nests.indexOf(currentToken) >= 0) {
 						throwError(lnum, line, NESTED_SAME_ERR);
 					} else {
 
 						// push to nesting stack and check if we're handling
-						nests.push(m_token);
+						nests.push(currentToken);
 						if (disable == null) {
 
 							// see if we know about this token
-							boolean on = m_enabledTokens.containsKey(m_token);
-							boolean off = m_disabledTokens.containsKey(m_token);
+							boolean on = enabledTokens.containsKey(currentToken);
+							boolean off = disabledTokens.containsKey(currentToken);
 
 							// swap flags if inverted token
-							if (m_invert) {
+							if (tokenInverted) {
 								boolean hold = on;
 								on = off;
 								off = hold;
@@ -414,12 +414,12 @@ public class JEnable
 							if (off) {
 
 								// set disabling option
-								disable = m_token;
+								disable = currentToken;
 
 							} else if (on) {
 
 								// stack enabled option
-								enables.push(m_token);
+								enables.push(currentToken);
 
 							} else if (!enables.empty()) {
 
@@ -433,7 +433,7 @@ public class JEnable
 				case BLOCK_ELSE_OPTION:
 
 					// option block else, must match top of nesting stack
-					if (nests.empty() || !nests.peek().equals(m_token)) {
+					if (nests.empty() || !nests.peek().equals(currentToken)) {
 						throwError(lnum, line, BADELSE_ERR);
 					} else {
 
@@ -442,20 +442,20 @@ public class JEnable
 
 							// enabled state, check if top of stack
 							if (!enables.empty()) {
-								if (enables.peek().equals(m_token)) {
+								if (enables.peek().equals(currentToken)) {
 
 									// flip to disable state
 									enables.pop();
-									disable = m_token;
+									disable = currentToken;
 
 								}
 							}
 
-						} else if (disable.equals(m_token)) {
+						} else if (disable.equals(currentToken)) {
 
 							// flip to enable state
 							disable = null;
-							enables.push(m_token);
+							enables.push(currentToken);
 
 						}
 					}
@@ -464,7 +464,7 @@ public class JEnable
 				case BLOCK_END_OPTION:
 
 					// option block end, must match top of nesting stack
-					if (nests.empty() || !nests.peek().equals(m_token)) {
+					if (nests.empty() || !nests.peek().equals(currentToken)) {
 						throwError(lnum, line, UNBALANCED_ERR);
 					} else {
 
@@ -474,12 +474,12 @@ public class JEnable
 
 							// enabled state, check if top of stack
 							if (!enables.empty()) {
-								if (enables.peek().equals(m_token)) {
+								if (enables.peek().equals(currentToken)) {
 									enables.pop();
 								}
 							}
 
-						} else if (disable.equals(m_token)) {
+						} else if (disable.equals(currentToken)) {
 							disable = null;
 						}
 					}
@@ -488,11 +488,11 @@ public class JEnable
 				case BLOCK_COMMENT_OPTION:
 
 					// disabled line option, check if clearing
-					if ((disable != null && !disable.equals(m_token)) ||
-						(disable == null && enables.contains(m_token))) {
+					if ((disable != null && !disable.equals(currentToken)) ||
+						(disable == null && enables.contains(currentToken))) {
 
 						// clear disabled line option
-						line = line.substring(m_endOffset);
+						line = line.substring(endOffset);
 						option = false;
 						changed = true;
 					}
@@ -556,7 +556,7 @@ public class JEnable
 			int split = name.lastIndexOf('.');
 			String ext = (split >= 0) ? name.substring(split+1) : "";
 			String toext = ext;
-			long stamp = m_keepStamp ? file.lastModified() : 0;
+			long stamp = keepStamp ? file.lastModified() : 0;
 			File target = file;
 
 			// check first line for file option
@@ -569,10 +569,10 @@ public class JEnable
 				if (ext.equals("java") || ext.equals("javx")) {
 
 					// set "to" extension based on option setting
-					if (m_enabledTokens.contains(m_token)) {
-						toext = m_invert ? "javx" : "java";
-					} else if (m_disabledTokens.contains(m_token)) {
-						toext = m_invert ? "java" : "javx";
+					if (enabledTokens.contains(currentToken)) {
+						toext = tokenInverted ? "javx" : "java";
+					} else if (disabledTokens.contains(currentToken)) {
+						toext = tokenInverted ? "java" : "javx";
 					}
 
 					// generate new target file name if different extension
@@ -603,7 +603,7 @@ public class JEnable
 				if (changed) {
 
 					// handle backup of original file
-					if (m_backupDir != null) {
+					if (backupDir != null) {
 
 						// construct path within backup directory
 						String extra = file.getCanonicalPath();
@@ -611,7 +611,7 @@ public class JEnable
 						if (mark >= 0) {
 							extra = extra.substring(mark+1);
 						}
-						File backup = new File(m_backupDir, extra);
+						File backup = new File(backupDir, extra);
 
 						// copy file to backup directory
 						File backdir = backup.getParentFile();
@@ -636,7 +636,7 @@ public class JEnable
 						backup.setLastModified(file.lastModified());
 
 					}
-					if (m_markBackup) {
+					if (markBackup) {
 
 						// suffix file name with tilde
 						File backup = new File(dir, name+'~');
@@ -659,7 +659,7 @@ public class JEnable
 
 					// rename temp to target name
 					if (temp.renameTo(target)) {
-						if (m_keepStamp && !target.setLastModified(stamp)) {
+						if (keepStamp && !target.setLastModified(stamp)) {
 							throw new IOException(STAMP_ERR);
 						}
 					} else {
@@ -679,7 +679,7 @@ public class JEnable
 						// just rename file for file option result
 						if (file.renameTo(target)) {
 							changed = true;
-							if (m_keepStamp && !target.setLastModified(stamp)) {
+							if (keepStamp && !target.setLastModified(stamp)) {
 								throw new IOException(STAMP_ERR);
 							}
 						} else {
@@ -694,7 +694,7 @@ public class JEnable
 				in.close();
 				if (file.renameTo(target)) {
 					changed = true;
-					if (m_keepStamp && !target.setLastModified(stamp)) {
+					if (keepStamp && !target.setLastModified(stamp)) {
 						throw new IOException(STAMP_ERR);
 					}
 				} else {
@@ -704,9 +704,9 @@ public class JEnable
 			}
 
 			// check file listing
-			if (changed && (m_listProcessed || m_listModified)) {
+			if (changed && (listProcessed || listModified)) {
 				System.out.println("  modified file " + file.getPath());
-			} else if (m_listProcessed) {
+			} else if (listProcessed) {
 				System.out.println("  checked file " + file.getPath());
 			}
 			return changed;
@@ -721,7 +721,7 @@ public class JEnable
 			if (temp != null) {
 				try {
 					temp.delete();
-				} catch (SecurityException ex2) {
+				} catch (SecurityException cleanupError) {
 					// the failure reported is the one above, not this cleanup
 				}
 			}
@@ -890,9 +890,9 @@ public class JEnable
 			for (int i = 0; i < files.length; i++) {
 				if (!files[i].isDirectory()) {
 					if (isNameMatch(files[i].getName(), path)) {
-						m_matchedCount++;
+						matchedCount++;
 						if (processFile(files[i])) {
-							m_modifiedCount++;
+							modifiedCount++;
 						}
 					}
 				}
@@ -930,12 +930,12 @@ public class JEnable
 			}
 
 			// print summary information for path
-			if (m_listSummary) {
-				System.out.println(" matched " + m_matchedCount +
-					" files and modified " + m_modifiedCount +
+			if (listSummary) {
+				System.out.println(" matched " + matchedCount +
+					" files and modified " + modifiedCount +
 					" for path: " + path);
-				m_matchedCount = 0;
-				m_modifiedCount = 0;
+				matchedCount = 0;
+				modifiedCount = 0;
 			}
 		}
 	}
@@ -1136,9 +1136,9 @@ public class JEnable
 					String line = in.readLine();
 					int type = opt.checkOptionLine(1, line);
 					if (type == FILE_OPTION) {
-						boolean discard = opt.m_invert ?
-							enabled.contains(opt.m_token) :
-							disabled.contains(opt.m_token);
+						boolean discard = opt.tokenInverted ?
+							enabled.contains(opt.currentToken) :
+							disabled.contains(opt.currentToken);
 						if (discard) {
 							return;
 						}
