@@ -711,7 +711,7 @@ public class JEnable
 			}
 			return changed;
 
-		} catch (Exception ex) {
+		} catch (IOException ex) {
 
 			// report error
 			System.err.println("Error processing " + file.getPath());
@@ -721,7 +721,7 @@ public class JEnable
 			if (temp != null) {
 				try {
 					temp.delete();
-				} catch (Exception ex2) {
+				} catch (SecurityException ex2) {
 					// the failure reported is the one above, not this cleanup
 				}
 			}
