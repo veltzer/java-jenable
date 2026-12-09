@@ -258,91 +258,120 @@ public class JEnable
 	protected int checkOptionLine(int lnum, String line) throws IOException {
 
 		// check if line is a candidate for option token
-		int type = NOT_OPTION;
 		currentToken = null;
 		tokenInverted = false;
 		endOffset = 0;
-		if (line.length() > LEAD_LENGTH && line.startsWith(OPTION_LEAD)) {
+		if (line.length() <= LEAD_LENGTH || !line.startsWith(OPTION_LEAD)) {
+			return NOT_OPTION;
+		}
 
-			// check for special leading character before token
-			int offset = LEAD_LENGTH;
-			char lead = line.charAt(offset);
-			if (lead == '!' || lead == '}') {
-				offset++;
-			} else {
-				lead = 0;
-			}
+		// check for special leading character before token
+		int offset = LEAD_LENGTH;
+		char lead = line.charAt(offset);
+		if (lead == '!' || lead == '}') {
+			offset++;
+		} else {
+			lead = 0;
+		}
 
-			// make sure a valid token start character follows
-			int start = offset;
-			if (isTokenLeadChar(line.charAt(start))) {
+		// make sure a valid token start character follows
+		int start = offset;
+		if (!isTokenLeadChar(line.charAt(start))) {
+			return NOT_OPTION;
+		}
 
-				// parse the token characters
-				int scan = LEAD_LENGTH+1;
-				while (scan < line.length()) {
-					char chr = line.charAt(scan++);
-					if (!isTokenBodyChar(chr)) {
+		// parse the token characters
+		int scan = LEAD_LENGTH+1;
+		while (scan < line.length()) {
+			char chr = line.charAt(scan++);
+			if (!isTokenBodyChar(chr)) {
 
-						// token found, classify and set type
-						currentToken = line.substring(start, scan-1);
-						endOffset = scan;
-						switch (chr) {
-
-							case '*':
-
-								// file option, inverted token is only variation
-								type = FILE_OPTION;
-								if (lead == '!') {
-									tokenInverted = true;
-								} else if (lead != 0) {
-									throwError(lnum, line, UNKNOWN_OPTION_ERR);
-								}
-								break;
-
-							case '{':
-
-								// block start option, check variations
-								if (lead == '}') {
-									type = BLOCK_ELSE_OPTION;
-								} else {
-									if (lead == '!') {
-										tokenInverted = true;
-									}
-									type = BLOCK_START_OPTION;
-								}
-								break;
-
-							case '}':
-
-								// block end option, no variations allowed
-								type = BLOCK_END_OPTION;
-								if (lead != 0) {
-									throwError(lnum, line, UNKNOWN_OPTION_ERR);
-								}
-								break;
-
-							case ':':
-
-								// block comment option, no variations allowed
-								type = BLOCK_COMMENT_OPTION;
-								if (lead != 0) {
-									throwError(lnum, line, UNKNOWN_OPTION_ERR);
-								}
-								break;
-
-							default:
-
-								// no idea what this is supposed to be
-								throwError(lnum, line, UNKNOWN_OPTION_ERR);
-								break;
-
-						}
-						break;
-					}
-				}
+				// token found, classify and set type
+				currentToken = line.substring(start, scan-1);
+				endOffset = scan;
+				return classifyOption(lnum, line, chr, lead);
 			}
 		}
+		return NOT_OPTION;
+	}
+
+	/**
+	 * Classifies an option line by the character that ends its token.
+	 *
+	 * @param lnum line number within file (used for error reporting)
+	 * @param line source line of the option
+	 * @param chr character ending the token
+	 * @param lead special character before the token (0 if none)
+	 * @return return code for option line type
+	 * @throws IOException on option line error
+	 */
+
+	private int classifyOption(int lnum, String line, char chr, char lead)
+		throws IOException {
+		int type = NOT_OPTION;
+		switch (chr) {
+
+			case '*':
+
+				// file option, inverted token is only variation
+				type = FILE_OPTION;
+				if (lead == '!') {
+					tokenInverted = true;
+				} else {
+					rejectLead(lnum, line, lead);
+				}
+				break;
+
+			case '{':
+
+				// block start option, check variations
+				if (lead == '}') {
+					type = BLOCK_ELSE_OPTION;
+				} else {
+					tokenInverted = lead == '!';
+					type = BLOCK_START_OPTION;
+				}
+				break;
+
+			case '}':
+
+				// block end option, no variations allowed
+				type = BLOCK_END_OPTION;
+				rejectLead(lnum, line, lead);
+				break;
+
+			case ':':
+
+				// block comment option, no variations allowed
+				type = BLOCK_COMMENT_OPTION;
+				rejectLead(lnum, line, lead);
+				break;
+
+			default:
+
+				// no idea what this is supposed to be
+				throwError(lnum, line, UNKNOWN_OPTION_ERR);
+				break;
+
+		}
 		return type;
+	}
+
+	/**
+	 * Signals an error if an option line has a special leading character
+	 * where none is allowed.
+	 *
+	 * @param lnum line number within file (used for error reporting)
+	 * @param line source line of the option
+	 * @param lead special character before the token (0 if none)
+	 * @throws IOException if there is a leading character
+	 */
+
+	private void rejectLead(int lnum, String line, char lead)
+		throws IOException {
+		if (lead != 0) {
+			throwError(lnum, line, UNKNOWN_OPTION_ERR);
+		}
 	}
 
 	/**
@@ -389,100 +418,15 @@ public class JEnable
 					break;
 
 				case BLOCK_START_OPTION:
-
-					// option block start token, must not be duplicated
-					if (nests.indexOf(currentToken) >= 0) {
-						throwError(lnum, line, NESTED_SAME_ERR);
-					} else {
-
-						// push to nesting stack and check if we're handling
-						nests.push(currentToken);
-						if (disable == null) {
-
-							// see if we know about this token
-							boolean on = enabledTokens.containsKey(currentToken);
-							boolean off = disabledTokens.containsKey(currentToken);
-
-							// swap flags if inverted token
-							if (tokenInverted) {
-								boolean hold = on;
-								on = off;
-								off = hold;
-							}
-
-							// handle start of block
-							if (off) {
-
-								// set disabling option
-								disable = currentToken;
-
-							} else if (on) {
-
-								// stack enabled option
-								enables.push(currentToken);
-
-							} else if (!enables.empty()) {
-
-								// error if unknown inside enable
-								throwError(lnum, line, INDETERM_ERR);
-							}
-						}
-					}
+					disable = startBlock(lnum, line, nests, enables, disable);
 					break;
 
 				case BLOCK_ELSE_OPTION:
-
-					// option block else, must match top of nesting stack
-					if (nests.empty() || !nests.peek().equals(currentToken)) {
-						throwError(lnum, line, BADELSE_ERR);
-					} else {
-
-						// reverse current state, if known
-						if (disable == null) {
-
-							// enabled state, check if top of stack
-							if (!enables.empty()) {
-								if (enables.peek().equals(currentToken)) {
-
-									// flip to disable state
-									enables.pop();
-									disable = currentToken;
-
-								}
-							}
-
-						} else if (disable.equals(currentToken)) {
-
-							// flip to enable state
-							disable = null;
-							enables.push(currentToken);
-
-						}
-					}
+					disable = elseBlock(lnum, line, nests, enables, disable);
 					break;
 
 				case BLOCK_END_OPTION:
-
-					// option block end, must match top of nesting stack
-					if (nests.empty() || !nests.peek().equals(currentToken)) {
-						throwError(lnum, line, UNBALANCED_ERR);
-					} else {
-
-						// remove from nesting stack and check state
-						nests.pop();
-						if (disable == null) {
-
-							// enabled state, check if top of stack
-							if (!enables.empty()) {
-								if (enables.peek().equals(currentToken)) {
-									enables.pop();
-								}
-							}
-
-						} else if (disable.equals(currentToken)) {
-							disable = null;
-						}
-					}
+					disable = endBlock(lnum, line, nests, enables, disable);
 					break;
 
 				case BLOCK_COMMENT_OPTION:
@@ -529,6 +473,140 @@ public class JEnable
 	}
 
 	/**
+	 * Handles a block start option line.
+	 *
+	 * @param lnum line number within file (used for error reporting)
+	 * @param line source line of the option
+	 * @param nests stack of open blocks
+	 * @param enables stack of enabled blocks
+	 * @param disable token of the disabling block (<code>null</code> if none)
+	 * @return token of the disabling block after this line
+	 * @throws IOException on option line error
+	 */
+
+	private String startBlock(int lnum, String line, Stack<String> nests,
+		Stack<String> enables, String disable) throws IOException {
+
+		// option block start token, must not be duplicated
+		if (nests.indexOf(currentToken) >= 0) {
+			throwError(lnum, line, NESTED_SAME_ERR);
+			return disable;
+		}
+
+		// push to nesting stack and check if we're handling
+		nests.push(currentToken);
+		if (disable != null) {
+			return disable;
+		}
+
+		// see if we know about this token
+		boolean on = enabledTokens.containsKey(currentToken);
+		boolean off = disabledTokens.containsKey(currentToken);
+
+		// swap flags if inverted token
+		if (tokenInverted) {
+			boolean hold = on;
+			on = off;
+			off = hold;
+		}
+
+		// handle start of block
+		if (off) {
+
+			// set disabling option
+			return currentToken;
+
+		} else if (on) {
+
+			// stack enabled option
+			enables.push(currentToken);
+
+		} else if (!enables.empty()) {
+
+			// error if unknown inside enable
+			throwError(lnum, line, INDETERM_ERR);
+		}
+		return disable;
+	}
+
+	/**
+	 * Handles a block else option line.
+	 *
+	 * @param lnum line number within file (used for error reporting)
+	 * @param line source line of the option
+	 * @param nests stack of open blocks
+	 * @param enables stack of enabled blocks
+	 * @param disable token of the disabling block (<code>null</code> if none)
+	 * @return token of the disabling block after this line
+	 * @throws IOException on option line error
+	 */
+
+	private String elseBlock(int lnum, String line, Stack<String> nests,
+		Stack<String> enables, String disable) throws IOException {
+
+		// option block else, must match top of nesting stack
+		if (nests.empty() || !nests.peek().equals(currentToken)) {
+			throwError(lnum, line, BADELSE_ERR);
+			return disable;
+		}
+
+		// reverse current state, if known
+		if (disable == null) {
+
+			// enabled state, check if top of stack
+			if (!enables.empty() && enables.peek().equals(currentToken)) {
+
+				// flip to disable state
+				enables.pop();
+				return currentToken;
+			}
+
+		} else if (disable.equals(currentToken)) {
+
+			// flip to enable state
+			enables.push(currentToken);
+			return null;
+		}
+		return disable;
+	}
+
+	/**
+	 * Handles a block end option line.
+	 *
+	 * @param lnum line number within file (used for error reporting)
+	 * @param line source line of the option
+	 * @param nests stack of open blocks
+	 * @param enables stack of enabled blocks
+	 * @param disable token of the disabling block (<code>null</code> if none)
+	 * @return token of the disabling block after this line
+	 * @throws IOException on option line error
+	 */
+
+	private String endBlock(int lnum, String line, Stack<String> nests,
+		Stack<String> enables, String disable) throws IOException {
+
+		// option block end, must match top of nesting stack
+		if (nests.empty() || !nests.peek().equals(currentToken)) {
+			throwError(lnum, line, UNBALANCED_ERR);
+			return disable;
+		}
+
+		// remove from nesting stack and check state
+		nests.pop();
+		if (disable == null) {
+
+			// enabled state, check if top of stack
+			if (!enables.empty() && enables.peek().equals(currentToken)) {
+				enables.pop();
+			}
+
+		} else if (disable.equals(currentToken)) {
+			return null;
+		}
+		return disable;
+	}
+
+	/**
 	 * Processes source options for a file. Starts by checking the first line
 	 * of the file for a file option and processing that. If, after processing
 	 * the file option, the file has a ".java" extension, it is processed for
@@ -566,24 +644,18 @@ public class JEnable
 			if (type == FILE_OPTION) {
 
 				// make sure we have one of the extensions we know about
-				if (ext.equals("java") || ext.equals("javx")) {
-
-					// set "to" extension based on option setting
-					if (enabledTokens.contains(currentToken)) {
-						toext = tokenInverted ? "javx" : "java";
-					} else if (disabledTokens.contains(currentToken)) {
-						toext = tokenInverted ? "java" : "javx";
-					}
-
-					// generate new target file name if different extension
-					if (!toext.equals(ext)) {
-						split = name.indexOf('.');
-						name = name.substring(0, split) + '.' + toext;
-						target = new File(dir, name);
-					}
-
-				} else {
+				if (!ext.equals("java") && !ext.equals("javx")) {
 					throw new IOException(EXTENSION_ERR);
+				}
+
+				// set "to" extension based on option setting
+				toext = targetExtension(ext);
+
+				// generate new target file name if different extension
+				if (!toext.equals(ext)) {
+					split = name.indexOf('.');
+					name = name.substring(0, split) + '.' + toext;
+					target = new File(dir, name);
 				}
 
 			}
@@ -601,105 +673,19 @@ public class JEnable
 				in.close();
 				out.close();
 				if (changed) {
-
-					// handle backup of original file
-					if (backupDir != null) {
-
-						// construct path within backup directory
-						String extra = file.getCanonicalPath();
-						int mark = extra.indexOf(File.separatorChar);
-						if (mark >= 0) {
-							extra = extra.substring(mark+1);
-						}
-						File backup = new File(backupDir, extra);
-
-						// copy file to backup directory
-						File backdir = backup.getParentFile();
-						if (!backdir.exists() && !backdir.mkdirs()) {
-							throw new IOException(BACKUP_DIR_ERR + '\n' +
-								backdir.getPath());
-						}
-						if (backup.exists()) {
-							if (!backup.delete()) {
-								throw new IOException(OLD_BACKUP_ERR);
-							}
-						}
-						byte[] buff = new byte[COPY_BUFFER_SIZE];
-						InputStream is = new FileInputStream(file);
-						OutputStream os = new FileOutputStream(backup);
-						int bytes;
-						while ((bytes = is.read(buff)) >= 0) {
-							os.write(buff, 0, bytes);
-						}
-						is.close();
-						os.close();
-						backup.setLastModified(file.lastModified());
-
-					}
-					if (markBackup) {
-
-						// suffix file name with tilde
-						File backup = new File(dir, name+'~');
-						if (backup.exists()) {
-							if (!backup.delete()) {
-								throw new IOException(OLD_BACKUP_ERR);
-							}
-						}
-						if (!file.renameTo(backup)) {
-							throw new IOException(BACKUP_FILE_ERR);
-						}
-
-					} else {
-
-						// just delete the original file
-						if (!file.delete()) {
-							throw new IOException(DELETE_ERR);
-						}
-					}
-
-					// rename temp to target name
-					if (temp.renameTo(target)) {
-						if (keepStamp && !target.setLastModified(stamp)) {
-							throw new IOException(STAMP_ERR);
-						}
-					} else {
-						throw new IOException(TEMP_RENAME_ERR);
-					}
-
+					saveChanges(file, new File(dir, name+'~'), target, temp,
+						stamp);
 				} else {
-
-					// just discard the temporary output file
-					if (!temp.delete()) {
-						throw new IOException(TEMP_DELETE_ERR);
-					}
-
-					// check if file needs to be renamed
-					if (!toext.equals(ext)) {
-
-						// just rename file for file option result
-						if (file.renameTo(target)) {
-							changed = true;
-							if (keepStamp && !target.setLastModified(stamp)) {
-								throw new IOException(STAMP_ERR);
-							}
-						} else {
-							throw new IOException(RENAME_ERR);
-						}
-					}
+					changed = discardOutput(file, target, temp, stamp,
+						!toext.equals(ext));
 				}
 
 			} else if (!toext.equals(ext)) {
 
 				// just rename file for file option result
 				in.close();
-				if (file.renameTo(target)) {
-					changed = true;
-					if (keepStamp && !target.setLastModified(stamp)) {
-						throw new IOException(STAMP_ERR);
-					}
-				} else {
-					throw new IOException(RENAME_ERR);
-				}
+				renameToTarget(file, target, stamp);
+				changed = true;
 
 			}
 
@@ -731,6 +717,154 @@ public class JEnable
 	}
 
 	/**
+	 * Determines the extension a file gets from its file option.
+	 *
+	 * @param ext current file extension
+	 * @return extension after applying the file option
+	 */
+
+	private String targetExtension(String ext) {
+		if (enabledTokens.contains(currentToken)) {
+			return tokenInverted ? "javx" : "java";
+		}
+		if (disabledTokens.contains(currentToken)) {
+			return tokenInverted ? "java" : "javx";
+		}
+		return ext;
+	}
+
+	/**
+	 * Renames a file to its target name, optionally keeping the timestamp.
+	 *
+	 * @param file file to rename
+	 * @param target new file name
+	 * @param stamp timestamp to restore if keeping timestamps
+	 * @throws IOException on rename or timestamp error
+	 */
+
+	private void renameToTarget(File file, File target, long stamp)
+		throws IOException {
+		if (!file.renameTo(target)) {
+			throw new IOException(RENAME_ERR);
+		}
+		if (keepStamp && !target.setLastModified(stamp)) {
+			throw new IOException(STAMP_ERR);
+		}
+	}
+
+	/**
+	 * Discards the temporary output of an unchanged file, renaming the file
+	 * itself if the file option changed its extension.
+	 *
+	 * @param file original file
+	 * @param target new file name
+	 * @param temp temporary output file to delete
+	 * @param stamp timestamp to restore if keeping timestamps
+	 * @param rename rename flag, set if the extension changed
+	 * @return <code>true</code> if the file was renamed, <code>false</code>
+	 * if not
+	 * @throws IOException on delete, rename or timestamp error
+	 */
+
+	private boolean discardOutput(File file, File target, File temp,
+		long stamp, boolean rename) throws IOException {
+
+		// just discard the temporary output file
+		if (!temp.delete()) {
+			throw new IOException(TEMP_DELETE_ERR);
+		}
+
+		// check if file needs to be renamed
+		if (rename) {
+
+			// just rename file for file option result
+			renameToTarget(file, target, stamp);
+		}
+		return rename;
+	}
+
+	/**
+	 * Replaces a file with its modified temporary output, handling backups.
+	 *
+	 * @param file original file
+	 * @param tilde name for the tilde backup file
+	 * @param target new file name
+	 * @param temp temporary output file to move into place
+	 * @param stamp timestamp to restore if keeping timestamps
+	 * @throws IOException on any file handling error
+	 */
+
+	private void saveChanges(File file, File tilde, File target, File temp,
+		long stamp) throws IOException {
+
+		// handle backup of original file
+		if (backupDir != null) {
+			copyToBackupDir(file);
+		}
+		if (markBackup) {
+
+			// suffix file name with tilde
+			if (tilde.exists() && !tilde.delete()) {
+				throw new IOException(OLD_BACKUP_ERR);
+			}
+			if (!file.renameTo(tilde)) {
+				throw new IOException(BACKUP_FILE_ERR);
+			}
+
+		} else if (!file.delete()) {
+
+			// just delete the original file
+			throw new IOException(DELETE_ERR);
+		}
+
+		// rename temp to target name
+		if (!temp.renameTo(target)) {
+			throw new IOException(TEMP_RENAME_ERR);
+		}
+		if (keepStamp && !target.setLastModified(stamp)) {
+			throw new IOException(STAMP_ERR);
+		}
+	}
+
+	/**
+	 * Copies a file into the backup directory tree.
+	 *
+	 * @param file file to copy
+	 * @throws IOException on any file handling error
+	 */
+
+	private void copyToBackupDir(File file) throws IOException {
+
+		// construct path within backup directory
+		String extra = file.getCanonicalPath();
+		int mark = extra.indexOf(File.separatorChar);
+		if (mark >= 0) {
+			extra = extra.substring(mark+1);
+		}
+		File backup = new File(backupDir, extra);
+
+		// copy file to backup directory
+		File backdir = backup.getParentFile();
+		if (!backdir.exists() && !backdir.mkdirs()) {
+			throw new IOException(BACKUP_DIR_ERR + '\n' +
+				backdir.getPath());
+		}
+		if (backup.exists() && !backup.delete()) {
+			throw new IOException(OLD_BACKUP_ERR);
+		}
+		byte[] buff = new byte[COPY_BUFFER_SIZE];
+		InputStream is = new FileInputStream(file);
+		OutputStream os = new FileOutputStream(backup);
+		int bytes;
+		while ((bytes = is.read(buff)) >= 0) {
+			os.write(buff, 0, bytes);
+		}
+		is.close();
+		os.close();
+		backup.setLastModified(file.lastModified());
+	}
+
+	/**
 	 * Checks if file or directory name directly matches a pattern. This
 	 * method accepts one or more '*' wildcard characters in the pattern,
 	 * calling itself recursively in order to handle multiple wildcards.
@@ -746,56 +880,59 @@ public class JEnable
 		// check special match cases first
 		if (pattern.length() == 0) {
 			return name.length() == 0;
-		} else if (pattern.charAt(0) == '*') {
+		}
+		if (pattern.charAt(0) == '*') {
+			return isWildcardMatch(name, pattern);
+		}
 
-			// check if the wildcard is all that's left of pattern
-			if (pattern.length() == 1) {
+		// check for leading text before first wildcard
+		int split = pattern.indexOf('*');
+		if (split > 0) {
+
+			// match leading text to start of name
+			String piece = pattern.substring(0, split);
+			return name.startsWith(piece) &&
+				isPathMatch(name.substring(split), pattern.substring(split));
+		}
+
+		// no wildcards, need exact match
+		return name.equals(pattern);
+	}
+
+	/**
+	 * Checks if file or directory name matches a pattern starting with a '*'
+	 * wildcard.
+	 *
+	 * @param name file or directory name
+	 * @param pattern match pattern, first character is the wildcard
+	 * @return <code>true</code> if any pattern matched, <code>false</code>
+	 * if not
+	 */
+
+	private boolean isWildcardMatch(String name, String pattern) {
+
+		// check if the wildcard is all that's left of pattern
+		if (pattern.length() == 1) {
+			return true;
+		}
+
+		// check if another wildcard follows next segment of text
+		String rest = pattern.substring(1);
+		int split = rest.indexOf('*');
+		if (split <= 0) {
+
+			// no more wildcards, need exact match to end of name
+			return name.endsWith(rest);
+		}
+
+		// recurse on each match to text segment
+		String piece = rest.substring(0, split);
+		String after = rest.substring(split);
+		int offset = -1;
+		while ((offset = name.indexOf(piece, ++offset)) > 0) {
+			int end = offset + piece.length();
+			if (isPathMatch(name.substring(end), after)) {
 				return true;
-			} else {
-
-				// check if another wildcard follows next segment of text
-				pattern = pattern.substring(1);
-				int split = pattern.indexOf('*');
-				if (split > 0) {
-
-					// recurse on each match to text segment
-					String piece = pattern.substring(0, split);
-					pattern = pattern.substring(split);
-					int offset = -1;
-					while ((offset = name.indexOf(piece, ++offset)) > 0) {
-						int end = offset + piece.length();
-						if (isPathMatch(name.substring(end), pattern)) {
-							return true;
-						}
-					}
-
-				} else {
-
-					// no more wildcards, need exact match to end of name
-					return name.endsWith(pattern);
-
-				}
-			}
-		} else {
-
-			// check for leading text before first wildcard
-			int split = pattern.indexOf('*');
-			if (split > 0) {
-
-				// match leading text to start of name
-				String piece = pattern.substring(0, split);
-				if (name.startsWith(piece)) {
-					return isPathMatch(name.substring(split),
-						pattern.substring(split));
-				} else {
-					return false;
-				}
-
-			} else {
-
-				// no wildcards, need exact match
-				return name.equals(pattern);
-
 			}
 		}
 		return false;
@@ -823,22 +960,19 @@ public class JEnable
 				pattern.charAt(pattern.length()-1) == '~') {
 				return isPathMatch(name, pattern);
 			}
-
-		} else {
-
-			// split extension from file name
-			int split = name.lastIndexOf('.');
-			if (split >= 0) {
-
-				// check for valid extension with match on name
-				String ext = name.substring(split+1);
-				if (ext.equals("java") || ext.equals("javx")) {
-					return isPathMatch(name.substring(0, split), pattern);
-				}
-			}
-
+			return false;
 		}
-		return false;
+
+		// split extension from file name
+		int split = name.lastIndexOf('.');
+		if (split < 0) {
+			return false;
+		}
+
+		// check for valid extension with match on name
+		String ext = name.substring(split+1);
+		return (ext.equals("java") || ext.equals("javx")) &&
+			isPathMatch(name.substring(0, split), pattern);
 	}
 
 	/**
@@ -855,49 +989,57 @@ public class JEnable
 		// find break for leading directory if any in path
 		File[] files = base.listFiles();
 		int split = path.indexOf('/');
-		if (split >= 0) {
+		if (split < 0) {
+			matchFiles(files, path);
+			return;
+		}
 
-			// split off the directory and check it
-			String dir = path.substring(0, split);
-			String next = path.substring(split+1);
-			if (dir.equals("**")) {
-
-				// match directly against files in this directory
-				matchPathSegment(base, next);
-
-				// walk all directories in tree under this one
-				for (int i = 0; i < files.length; i++) {
-					if (files[i].isDirectory()) {
-						matchPathSegment(files[i], path);
-					}
-				}
-
-			} else {
-
-				// try for concrete match to directory
-				for (int i = 0; i < files.length; i++) {
-					if (files[i].isDirectory()) {
-						if (isPathMatch(files[i].getName(), dir)) {
-							matchPathSegment(files[i], next);
-						}
-					}
-				}
-
-			}
-		} else {
+		// split off the directory and check it
+		String dir = path.substring(0, split);
+		String next = path.substring(split+1);
+		if (dir.equals("**")) {
 
 			// match directly against files in this directory
+			matchPathSegment(base, next);
+
+			// walk all directories in tree under this one
 			for (int i = 0; i < files.length; i++) {
-				if (!files[i].isDirectory()) {
-					if (isNameMatch(files[i].getName(), path)) {
-						matchedCount++;
-						if (processFile(files[i])) {
-							modifiedCount++;
-						}
-					}
+				if (files[i].isDirectory()) {
+					matchPathSegment(files[i], path);
 				}
 			}
 
+		} else {
+
+			// try for concrete match to directory
+			for (int i = 0; i < files.length; i++) {
+				if (files[i].isDirectory() &&
+					isPathMatch(files[i].getName(), dir)) {
+					matchPathSegment(files[i], next);
+				}
+			}
+
+		}
+	}
+
+	/**
+	 * Process the files in a directory matching the final path segment.
+	 *
+	 * @param files entries of the directory
+	 * @param path file name pattern to match
+	 */
+
+	private void matchFiles(File[] files, String path) {
+
+		// match directly against files in this directory
+		for (int i = 0; i < files.length; i++) {
+			if (!files[i].isDirectory() &&
+				isNameMatch(files[i].getName(), path)) {
+				matchedCount++;
+				if (processFile(files[i])) {
+					modifiedCount++;
+				}
+			}
 		}
 	}
 
@@ -990,6 +1132,50 @@ public class JEnable
 	}
 
 	/**
+	 * Checks if the file option just parsed names a token that discards the
+	 * whole file.
+	 *
+	 * @param enabled map of enabled tokens
+	 * @param disabled map of disabled tokens
+	 * @return <code>true</code> if the file is discarded, <code>false</code>
+	 * if not
+	 */
+
+	private boolean isDiscardedFile(Hashtable<String,String> enabled,
+		Hashtable<String,String> disabled) {
+		return tokenInverted ?
+			enabled.contains(currentToken) :
+			disabled.contains(currentToken);
+	}
+
+	/**
+	 * Processes standard input to standard output.
+	 *
+	 * @param enabled map of enabled tokens
+	 * @param disabled map of disabled tokens
+	 */
+
+	private void processStandardInput(Hashtable<String,String> enabled,
+		Hashtable<String,String> disabled) {
+		BufferedReader in = new BufferedReader
+			(new InputStreamReader(System.in));
+		BufferedWriter out = new BufferedWriter
+			(new OutputStreamWriter(System.out));
+
+		// check first line for disabled token
+		try {
+			String line = in.readLine();
+			int type = checkOptionLine(1, line);
+			if (type == FILE_OPTION && isDiscardedFile(enabled, disabled)) {
+				return;
+			}
+			processStream(in, line, out);
+		} catch (IOException ex) {
+			System.err.println(ex.getMessage());
+		}
+	}
+
+	/**
 	 * Test driver, just reads the input parameters and executes the source
 	 * checks.
 	 *
@@ -997,158 +1183,7 @@ public class JEnable
 	 */
 
 	public static void main(String[] argv) {
-		if (argv.length > 0) {
-
-			// parse the leading command line parameters
-			boolean valid = true;
-			boolean keep = false;
-			boolean listmod = false;
-			boolean quiet = false;
-			boolean tilde = false;
-			boolean verbose = false;
-			File backup = null;
-			Vector<String> enables = new Vector<String>();
-			Vector<String> disables = new Vector<String>();
-			int anum = 0;
-			while (anum < argv.length && argv[anum].charAt(0) == '-') {
-				String arg = argv[anum++];
-				int cnum = 1;
-				while (cnum < arg.length()) {
-					char option = Character.toLowerCase(arg.charAt(cnum++));
-					switch (option) {
-
-						case 'b':
-							if (anum < argv.length) {
-								try {
-									backup = new File(argv[anum++]);
-									if (!backup.isDirectory()) {
-										System.err.println("Backup directory " +
-											"path must be a directory");
-									}
-								} catch (SecurityException ex) {
-									System.err.println("Unable to access " +
-										"backup directory");
-								}
-							} else {
-								System.err.println("Missing directory path " +
-									"for -b option");
-							}
-							break;
-
-						case 'd':
-						case 'e':
-							if (anum < argv.length) {
-
-								// accumulate comma-delimited tokens from list
-								Vector<String> tokens = (option == 'd') ?
-									disables : enables;
-								try {
-									parseTokenList(argv[anum++], tokens);
-								} catch (IllegalArgumentException ex) {
-									System.err.println(ex.getMessage());
-									return;
-								}
-								if (option == 'd') {
-									disables = tokens;
-								} else {
-									enables = tokens;
-								}
-
-							} else {
-								System.err.println("Missing token list for -" +
-									option + " option");
-								return;
-							}
-							break;
-
-						case 'p':
-							keep = true;
-							break;
-
-						case 'q':
-							quiet = true;
-							break;
-
-						case 'm':
-							listmod = true;
-							break;
-
-						case 't':
-							tilde = true;
-							break;
-
-						case 'v':
-							verbose = true;
-							break;
-
-						default:
-							System.err.println("Unknown option -" + option);
-							return;
-					}
-				}
-			}
-
-			// build hashsets of the tokens, checking for overlap
-			Hashtable<String,String> enabled = new Hashtable<String,String>();
-			for (int i = 0; i < enables.size(); i++) {
-				String token = enables.elementAt(i);
-				enabled.put(token, token);
-			}
-			Hashtable<String,String> disabled = new Hashtable<String,String>();
-			for (int i = 0; i < disables.size(); i++) {
-				String token = disables.elementAt(i);
-				disabled.put(token, token);
-				if (enabled.containsKey(token)) {
-					System.err.println(DUAL_USE_ERR + ": " + token);
-					return;
-				}
-			}
-
-			// construct an instance of class
-			JEnable opt = new JEnable(keep, tilde, listmod, quiet, verbose,
-				backup, enabled, disabled);
-
-			// check if we have file paths
-			if (anum < argv.length) {
-
-				// process each file path supplied
-				while (anum < argv.length) {
-					String arg = argv[anum++];
-					int split;
-					while ((split = arg.indexOf(',')) > 0) {
-						String path = arg.substring(0, split);
-						opt.processPath(path);
-						arg = arg.substring(split+1);
-					}
-					opt.processPath(arg);
-				}
-
-			} else {
-
-				// just process standard input to standard output
-				BufferedReader in = new BufferedReader
-					(new InputStreamReader(System.in));
-				BufferedWriter out = new BufferedWriter
-					(new OutputStreamWriter(System.out));
-
-				// check first line for disabled token
-				try {
-					String line = in.readLine();
-					int type = opt.checkOptionLine(1, line);
-					if (type == FILE_OPTION) {
-						boolean discard = opt.tokenInverted ?
-							enabled.contains(opt.currentToken) :
-							disabled.contains(opt.currentToken);
-						if (discard) {
-							return;
-						}
-					}
-					opt.processStream(in, line, out);
-				} catch (IOException ex) {
-					System.err.println(ex.getMessage());
-				}
-			}
-		} else {
+		if (argv.length == 0) {
 			System.err.println
 				("\nJEnable Java source configuration processor version " +
 				"0.8\nUsage: JEnable [-options] path-list\n" +
@@ -1175,6 +1210,137 @@ public class JEnable
 				"any number of intervening directories. Any number of path " +
 				"list parameters may\n" +
 				"be supplied.\n");
+			return;
+		}
+
+		// parse the leading command line parameters
+		boolean valid = true;
+		boolean keep = false;
+		boolean listmod = false;
+		boolean quiet = false;
+		boolean tilde = false;
+		boolean verbose = false;
+		File backup = null;
+		Vector<String> enables = new Vector<String>();
+		Vector<String> disables = new Vector<String>();
+		int anum = 0;
+		while (anum < argv.length && argv[anum].charAt(0) == '-') {
+			String arg = argv[anum++];
+			int cnum = 1;
+			while (cnum < arg.length()) {
+				char option = Character.toLowerCase(arg.charAt(cnum++));
+				switch (option) {
+
+					case 'b':
+						if (anum < argv.length) {
+							try {
+								backup = new File(argv[anum++]);
+								if (!backup.isDirectory()) {
+									System.err.println("Backup directory " +
+										"path must be a directory");
+								}
+							} catch (SecurityException ex) {
+								System.err.println("Unable to access " +
+									"backup directory");
+							}
+						} else {
+							System.err.println("Missing directory path " +
+								"for -b option");
+						}
+						break;
+
+					case 'd':
+					case 'e':
+						if (anum < argv.length) {
+
+							// accumulate comma-delimited tokens from list
+							Vector<String> tokens = (option == 'd') ?
+								disables : enables;
+							try {
+								parseTokenList(argv[anum++], tokens);
+							} catch (IllegalArgumentException ex) {
+								System.err.println(ex.getMessage());
+								return;
+							}
+							if (option == 'd') {
+								disables = tokens;
+							} else {
+								enables = tokens;
+							}
+
+						} else {
+							System.err.println("Missing token list for -" +
+								option + " option");
+							return;
+						}
+						break;
+
+					case 'p':
+						keep = true;
+						break;
+
+					case 'q':
+						quiet = true;
+						break;
+
+					case 'm':
+						listmod = true;
+						break;
+
+					case 't':
+						tilde = true;
+						break;
+
+					case 'v':
+						verbose = true;
+						break;
+
+					default:
+						System.err.println("Unknown option -" + option);
+						return;
+				}
+			}
+		}
+
+		// build hashsets of the tokens, checking for overlap
+		Hashtable<String,String> enabled = new Hashtable<String,String>();
+		for (int i = 0; i < enables.size(); i++) {
+			String token = enables.elementAt(i);
+			enabled.put(token, token);
+		}
+		Hashtable<String,String> disabled = new Hashtable<String,String>();
+		for (int i = 0; i < disables.size(); i++) {
+			String token = disables.elementAt(i);
+			disabled.put(token, token);
+			if (enabled.containsKey(token)) {
+				System.err.println(DUAL_USE_ERR + ": " + token);
+				return;
+			}
+		}
+
+		// construct an instance of class
+		JEnable opt = new JEnable(keep, tilde, listmod, quiet, verbose,
+			backup, enabled, disabled);
+
+		// check if we have file paths
+		if (anum < argv.length) {
+
+			// process each file path supplied
+			while (anum < argv.length) {
+				String arg = argv[anum++];
+				int split;
+				while ((split = arg.indexOf(',')) > 0) {
+					String path = arg.substring(0, split);
+					opt.processPath(path);
+					arg = arg.substring(split+1);
+				}
+				opt.processPath(arg);
+			}
+
+		} else {
+
+			// just process standard input to standard output
+			opt.processStandardInput(enabled, disabled);
 		}
 	}
 }
